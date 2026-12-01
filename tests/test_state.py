@@ -11,6 +11,7 @@ def engine():
     mock_level.get_start.return_value = (0, 0)
     mock_level.to_state.return_value = {"map_data": [1, 2, 3]}
     mock_level.get_sphinx.return_value = None  # carte sans sphinx
+    mock_level.get_actor_specs.return_value = []  # S4 : carte sans acteurs
     
     mock_controller = MagicMock()
     mock_renderer = MagicMock()

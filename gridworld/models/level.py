@@ -1,7 +1,8 @@
+import copy
+import json
+
 from gridworld.contracts import LevelState
 from gridworld.models.tile import Tile
-
-import json
 
 
 class LevelError(ValueError):
@@ -67,6 +68,10 @@ class Level:
             raise LevelError("sphinx doit être un booléen")
         self.sphinx_position = self.exit_pos if sphinx else None
 
+        # S4 : descriptions des acteurs (ennemis, étoile), copiées pour ne pas dépendre du dict reçu.
+        # Une ancienne carte sans "actors" donne simplement une liste vide.
+        self._actor_specs: list[dict] = copy.deepcopy(data.get("actors", []))
+
     @classmethod
     def load(cls, path: str) -> "Level":
         try:
@@ -101,6 +106,10 @@ class Level:
             return None
         x, y = self.sphinx_position
         return {"id": "sphinx-1", "kind": "sphinx", "x": x, "y": y, "appearance": "sphinx"}
+
+    def get_actor_specs(self) -> list[dict]:
+        """Copie indépendante des descriptions d'acteurs (les objets vivants sont dans Engine)."""
+        return copy.deepcopy(self._actor_specs)
 
     def to_state(self) -> LevelState:
         # nouvel état indépendant, au format LevelState (voir contracts.py et initial_state.json)
