@@ -1,4 +1,5 @@
 from gridworld.contracts import EntityState
+from gridworld.s4.invincibility import Invincibility
 
 
 class Player:
@@ -14,6 +15,8 @@ class Player:
             raise TypeError("X et Y doivent être entier")
         self.x = x
         self.y = y
+        # S4 : le joueur possède son effet d'invincibilité (démarré par l'étoile)
+        self.invincibility = Invincibility()
 
 
 # On renvoi simplement la position
@@ -36,5 +39,5 @@ class Player:
             "kind": "player",
             "x": self.x,
             "y": self.y,
-            "appearance": "player",
+            "appearance": "player.invincible" if self.invincibility.remaining > 0 else "player",
         }

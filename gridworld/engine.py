@@ -1,10 +1,24 @@
 import copy
+from random import Random
 
 from gridworld.contracts import Action, JsonState, Renderer
 from gridworld.controllers.controller import Controller
 from gridworld.models.level import Level
 from gridworld.models.player import Player
+from gridworld.s4.enemies import ChaserEnemy, HorizontalEnemy, VerticalEnemy
+from gridworld.s4.factory import load_actors
+from gridworld.s4.star import Star
+from gridworld.s4.turn_system import advance_phase, collect_at_player
+from gridworld.s4.world import ActorWorld
 from gridworld.web_support import new_interaction
+
+# S4 : type JSON de l'acteur -> classe à construire (dictionnaire fourni par l'issue S4-05)
+constructors = {
+    "horizontal": HorizontalEnemy,
+    "vertical": VerticalEnemy,
+    "chaser": ChaserEnemy,
+    "star": Star,
+}
 
 
 class Engine:
@@ -16,6 +30,13 @@ class Engine:
 
         x, y = level.get_start()
         self.player = Player(x, y)
+
+        # S4 : acteurs vivants. ActorWorld garde une référence à CETTE liste :
+        # on l'étend (extend) au lieu de la remplacer. Random(0) propre à chaque moteur.
+        self.actors = []
+        self.world = ActorWorld(self.level, self.player, self.actors)
+        self.rng = Random(0)
+        self.actors.extend(load_actors(self.level.get_actor_specs(), self.world, constructors))
 
         # False once the player quits; the web server refuses actions afterwards
         self.running = True
@@ -60,35 +81,46 @@ class Engine:
         if self.interaction is not None:
             return
 
+        # S4 : position avant l'action, pour savoir si le joueur entre sur une nouvelle case
+        before = self.player.get_position()
+
         if action == "wait":
             self.turn += 1
             self.message = "You wait."
-            return
+        else:
+            x, y = before
+            dx, dy = move_map[action]
+            next_x = x + dx
+            next_y = y + dy
 
-        x, y = self.player.get_position()
-        dx, dy = move_map[action]
-        next_x = x + dx
-        next_y = y + dy
+            # Chaque tentative de déplacement, y compris bloquée ou déclenchant le sphinx, consomme un tour
+            self.turn += 1
 
-        # Chaque tentative de déplacement, y compris bloquée ou déclenchant le sphinx, consomme un tour
-        self.turn += 1
+            if not self.level.is_walkable(next_x, next_y):
+                self.message = "Blocked."
+            # Rencontre avec le sphinx qui garde la sortie : le dialogue termine l'action (pas de phase ennemie)
+            elif self.level.is_exit(next_x, next_y) and self.sphinx is not None:
+                self.start_sphinx_dialogue()
+                return
+            else:
+                self.player.move_to(next_x, next_y)
+                self.message = "You moved."
 
-        if not self.level.is_walkable(next_x, next_y):
-            self.message = "Blocked."
-            return
+        # S4 : ramasser une étoile seulement en ENTRANT sur une nouvelle case (pas en attendant dessus)
+        if self.player.get_position() != before:
+            collect_at_player(self.actors, self.world, self.player.invincibility)
 
-        # Rencontre avec le sphinx qui garde la sortie
-        if self.level.is_exit(next_x, next_y) and self.sphinx is not None:
-            self.start_sphinx_dialogue()
-            return
-
-        self.player.move_to(next_x, next_y)
-
-        if self.level.is_exit(next_x, next_y):
+        # La victoire termine l'action avant la phase des acteurs
+        if self.level.is_exit(*self.player.get_position()):
             self.status = "won"
             self.message = "Victory!"
-        else:
-            self.message = "You moved."
+            return
+
+        # S4 : une seule phase des acteurs par action acceptée (déplacement, mur ou attente)
+        result = advance_phase(self.actors, self.world, self.player.invincibility, self.rng)
+        if result["status"] == "lost":
+            self.status = "lost"
+            self.message = "Game over!"
 
     def start_sphinx_dialogue(self) -> None:
         """Keep the player in place and publish the cached question."""
@@ -109,11 +141,23 @@ class Engine:
 
     def get_state(self) -> JsonState:
         # deepcopy : l'appelant ne doit pas pouvoir modifier l'état interne (extras imbriqués...)
-        entities = [self.player.to_state()]
+        # S4 : acteurs visibles (une étoile invisible renvoie None), puis le joueur après eux.
+        # Lecture seule : get_state ne fait jamais évoluer les acteurs.
+        entities = [state for actor in self.actors if (state := actor.to_state()) is not None]
+        entities.append(self.player.to_state())
         # le sphinx est une entité publique seulement si la carte en déclare un
+        # (ordre S2 conservé : joueur puis sphinx, pour garder les instantanés des anciennes cartes)
         sphinx = self.level.get_sphinx()
         if sphinx is not None:
             entities.append(sphinx)
+
+        # S4 : durée d'invincibilité publiée seulement si elle est positive (clé absente à zéro)
+        extras = dict(self.extras)
+        remaining = self.player.invincibility.remaining
+        if remaining > 0:
+            extras["invincible_turns"] = remaining
+        else:
+            extras.pop("invincible_turns", None)
 
         return copy.deepcopy({
             "level": self.level.to_state(),
@@ -123,7 +167,7 @@ class Engine:
             "turn": self.turn,
             "message": self.message,
             "interaction": self.interaction,
-            "extras": self.extras,
+            "extras": extras,
         })
 
     def render(self, json_state: JsonState) -> None:
