@@ -1,7 +1,10 @@
 """Supplied prompts, JSON validation and CPU-only Ollama transport."""
 import json
+import os
 from urllib.error import URLError
 from urllib.request import Request, urlopen
+
+DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 
 GENERATION_PROMPT = """Invent an easy guessing game about a familiar household object. Give two literal clues about its use. No riddles about shapes, numbers or abstract ideas. Do not name the object in the question. Return JSON: question (under 30 words), expected_answer (the object name)."""
 
@@ -17,6 +20,15 @@ SCHEMAS = {
 }
 
 
+def _chat_endpoint() -> str:
+    raw_base = os.environ.get("OLLAMA_BASE_URL")
+    base_url = (raw_base or "").strip() or DEFAULT_OLLAMA_BASE_URL
+    base_url = base_url.rstrip("/")
+    if base_url.endswith("/api/chat"):
+        return base_url
+    return f"{base_url}/api/chat"
+
+
 def llm_json(prompt, data, kind):
     """Return a validated dictionary, or raise RuntimeError handled by the server."""
     properties = SCHEMAS[kind]
@@ -28,7 +40,7 @@ def llm_json(prompt, data, kind):
                    "required": list(properties), "additionalProperties": False},
         "options": {"num_gpu": 0, "num_ctx": 4096, "num_predict": 256, "temperature": 0},
     }
-    request = Request("http://127.0.0.1:11434/api/chat",
+    request = Request(_chat_endpoint(),
                       data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
     try:
