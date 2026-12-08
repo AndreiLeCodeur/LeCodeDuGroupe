@@ -1,4 +1,5 @@
 """Supplied HTTP plumbing. No student changes are required in this module."""
+import os
 import argparse
 from copy import deepcopy
 from threading import RLock, Thread
@@ -206,4 +207,5 @@ def launch(create_app):
             engine.sphinx.get_question()
         except Exception as error:
             raise SystemExit("Cannot prepare the riddle. Check Ollama or use --fake-sphinx accepted.") from error
-    create_app(engine).run(host="127.0.0.1", port=args.port, threaded=True, use_reloader=False)
+    bind_host = os.environ.get("GRIDWORLD_BIND", "127.0.0.1")
+    create_app(engine).run(host=bind_host, port=args.port, threaded=True, use_reloader=False)
