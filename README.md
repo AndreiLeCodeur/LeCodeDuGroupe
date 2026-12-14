@@ -145,6 +145,104 @@ uv sync --locked
 uv run ruff check gridworld tests
 uv run python -m pytest -q
 uv run python -m gridworld --render terminal --level levels/n0.json
+```
+
+## Jouer dans le navigateur avec Docker Compose (S5-04)
+
+Le jeu tourne dans trois conteneurs décrits par un seul fichier, [`compose.yaml`](compose.yaml) :
+
+```text
+navigateur ──► front (Node, port 8080) ──► engine (Python, port 8000) ──► ollama (port 11434)
+http://127.0.0.1:18080/   http://engine:8000         http://ollama:11434
+```
+
+Seul le front publie un port sur le poste (`127.0.0.1:18080`). Les autres services se
+joignent entre eux par leur nom de service.
+
+### Prérequis
+
+- Docker Desktop (Windows/macOS) ou Docker Engine avec le plugin Compose (Linux).
+- Git, pour cloner le dépôt.
+- **Une connexion internet au premier lancement** : il faut télécharger les images
+  (Node, Python, Ollama) et les poids du modèle (environ 1 Go). Les lancements suivants
+  réutilisent ce qui a été téléchargé.
+
+### Premier lancement (vrai modèle)
+
+Depuis la racine d'un clone du dépôt :
+
+```bash
+docker volume create gridworld-s5-models
+docker compose up -d ollama
+docker compose exec ollama ollama list
+```
+
+Si `ollama list` ne répond pas encore, attendre quelques secondes et recommencer.
+Si le modèle n'apparaît pas dans la liste, le télécharger **avant** de démarrer le moteur
+(le moteur prépare une énigme avant d'ouvrir son port) :
+
+```bash
+docker compose exec ollama ollama pull qwen2.5:1.5b-instruct-q4_K_M
+```
+
+Puis lancer tout le jeu :
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+### Jouer
+
+1. Ouvrir <http://127.0.0.1:18080/>.
+2. Laisser le champ de connexion API **vide** (le front relaie déjà `/api/` vers le moteur).
+3. La carte `levels/sphinx.json` est un couloir : se déplacer **4 fois vers l'est**
+   (`east east east east`) pour atteindre le sphinx sur la sortie.
+4. Lire la question, envoyer une réponse : le sphinx renvoie un indice ou la victoire.
+
+Pour vérifier que le vrai modèle a répondu :
+
+```bash
+docker compose logs --tail 20 engine ollama
+```
+
+Les logs d'Ollama doivent montrer une requête `/api/chat`.
+
+### Contrôle automatique avec un sphinx simulé
+
+Ce contrôle n'utilise pas le modèle (il tourne aussi en CI) :
+
+```bash
+docker volume create gridworld-s5-models
+docker compose --env-file docker/smoke.env up -d --build engine front
+uv run python tools/check_s5.py east east east east
+docker compose --env-file docker/smoke.env down
+```
+
+Il doit afficher `Victory!`. Arrêter la pile après chaque essai pour repartir d'une
+partie neuve.
+
+### Arrêt et reprise
+
+```bash
+docker compose down
+```
+
+Le volume externe `gridworld-s5-models` n'est **pas** supprimé : il garde les poids du
+modèle. Pour reprendre plus tard, sans retélécharger le modèle :
+
+```bash
+docker compose up -d --build
+```
+
+### Retrait définitif du modèle
+
+À faire séparément, seulement pour libérer l'espace disque (les poids devront être
+retéléchargés ensuite) :
+
+```bash
+docker volume rm gridworld-s5-models
+```
 
 ## Contributors
 

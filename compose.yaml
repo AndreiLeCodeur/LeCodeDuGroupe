@@ -1,0 +1,27 @@
+services:
+  engine:
+    build:
+      context: .
+      dockerfile: docker/engine/Dockerfile
+    image: gridworld-engine:s5
+    command: --level levels/sphinx.json ${SPHINX_ARGS:-}
+    environment:
+      # Le nom de service "ollama" se résout depuis les autres conteneurs.
+      OLLAMA_BASE_URL: http://ollama:11434
+  front:
+    build: ./web-renderer
+    image: gridworld-front:s5
+    # Le serveur Node relaie /api/ vers le moteur, joignable par son nom de service.
+    command: ["--api", "http://engine:8000"]
+    ports:
+      # Seul port publié sur le poste, et seulement en local.
+      - "127.0.0.1:18080:8080"
+  ollama:
+    image: ollama/ollama:0.12.6
+    volumes:
+      # Dossier où Ollama range ses modèles (S5-03).
+      - models:/root/.ollama
+volumes:
+  models:
+    external: true
+    name: gridworld-s5-models
